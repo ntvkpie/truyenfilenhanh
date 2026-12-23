@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>Gửi file nhanh</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+:root{--bg:#f3f5f9;--card:#fff;--tx:#1b2433;--mut:#5d6b82;--bd:#d9dfea;--pri:#2457e6;--pritx:#fff;--ok:#157347;--okbg:#e4f4ea;--no:#a33a2a;--nobg:#fbe9e5;color-scheme:light}
+@media (prefers-color-scheme:dark){:root{--bg:#10151f;--card:#18202e;--tx:#e8edf6;--mut:#9aa8bf;--bd:#2c3850;--pri:#5b86ff;--pritx:#0b1020;--ok:#6bd39a;--okbg:#17352a;--no:#ff9c8a;--nobg:#3a1f1a;color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font:17px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,Ubuntu,sans-serif}
+main{max-width:640px;margin:0 auto;padding:24px 16px 48px}
+h1{font-size:26px;margin:0 0 4px}
+.sub{color:var(--mut);margin:0 0 18px}
+.drop{display:block;border:2px dashed var(--pri);border-radius:14px;background:var(--card);padding:38px 16px;text-align:center;cursor:pointer}
+.drop.over{background:var(--okbg)}
+.drop b{display:block;font-size:20px;margin-bottom:4px}
+.drop span{color:var(--mut);font-size:15px}
+input[type=file]{display:none}
+.item{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:14px;margin-top:12px}
+.name{font-weight:600;word-break:break-all}
+.meta{color:var(--mut);font-size:14px}
+.bar{height:10px;background:var(--bd);border-radius:8px;overflow:hidden;margin-top:10px}
+.bar i{display:block;height:100%;width:0;background:var(--pri);transition:width .15s}
+.row{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
+.row input{flex:1;min-width:200px;padding:11px 12px;border:1px solid var(--bd);border-radius:10px;background:var(--bg);color:var(--tx);font:inherit}
+button,a.btn{background:var(--pri);color:var(--pritx);border:0;border-radius:10px;padding:11px 18px;font:inherit;font-weight:700;cursor:pointer;text-decoration:none;display:inline-block}
+a.alt{background:transparent;color:var(--pri);border:1px solid var(--pri);border-radius:10px;padding:9px 14px;font-weight:600;text-decoration:none;display:inline-block}
+.err{background:var(--nobg);color:var(--no);border-radius:10px;padding:10px 12px;margin-top:10px;font-size:15px}
+.ok{color:var(--ok);font-weight:700}
+.note{color:var(--mut);font-size:13px;margin-top:20px}
+.fb{margin-top:10px;display:flex;gap:8px;flex-wrap:wrap}
+</style>
+</head>
+<body>
+<main>
+<h1>Gửi file nhanh</h1>
+<p class="sub">Chọn file, chờ tải lên xong, bấm “Copy link” rồi gửi link cho người cần nhận.</p>
+
+<label class="drop" id="drop" for="file">
+<b>Bấm để chọn file</b>
+<span>hoặc kéo thả file vào đây (chọn được nhiều file)</span>
+</label>
+<input type="file" id="file" multiple>
+<div id="list"></div>
+
+<p class="note">Lưu ý: file được tải lên dịch vụ Gofile. Bất kỳ ai có link đều tải được file, vì vậy chỉ gửi link cho người cần nhận. Đừng gửi file chứa thông tin bí mật nếu chưa được phép.</p>
+</main>
+
+<script>
+(function(){
+var $=function(i){return document.getElementById(i)};
+function fmt(b){if(b<1024)return b+" B";var u=["KB","MB","GB","TB"],i=-1;do{b/=1024;i++}while(b>=1024&&i<3);return b.toFixed(b<10?2:1)+" "+u[i]}
+function el(tag,cls,txt){var e=document.createElement(tag);if(cls)e.className=cls;if(txt!==undefined)e.textContent=txt;return e}
+
+// Gửi file bằng XHR để có thanh tiến độ. Trả về Promise<{page}>
+function xhrUpload(url,file,onProg){
+return new Promise(function(res,rej){
+var x=new XMLHttpRequest(),fd=new FormData();
+fd.append("file",file,file.name);
+x.open("POST",url);
+x.upload.onprogress=function(e){if(e.lengthComputable)onProg(e.loaded/e.total)};
+x.onerror=function(){rej(new Error("net"))};
+x.onload=function(){
+var j;try{j=JSON.parse(x.responseText)}catch(e){return rej(new Error("bad"))}
+var p=j&&j.data&&j.data.downloadPage;
+if(j&&j.status==="ok"&&typeof p==="string"&&/^https:\/\/gofile\.io\//.test(p))res({page:p});
+else rej(new Error("bad"));
+};
+x.send(fd);
+});
+}
+// Cách 1: hỏi máy chủ tốt nhất rồi tải lên; cách 2: địa chỉ tải lên chung
+function upload(file,onProg){
+return fetch("https://api.gofile.io/servers").then(function(r){return r.json()}).then(function(j){
+var s=j&&j.data&&j.data.servers&&j.data.servers[0]&&j.data.servers[0].name;
+if(!s||!/^[a-z0-9-]+$/i.test(s))throw new Error("srv");
+return xhrUpload("https://"+s+".gofile.io/contents/uploadfile",file,onProg);
+}).catch(function(){
+onProg(0);
+return xhrUpload("https://upload.gofile.io/uploadfile",file,onProg);
+});
+}
+
+function addItem(file){
+var box=el("div","item"),nm=el("div","name",file.name),mt=el("div","meta",fmt(file.size)+" · đang tải lên…");
+var bar=el("div","bar"),fill=document.createElement("i");bar.appendChild(fill);
+box.appendChild(nm);box.appendChild(mt);box.appendChild(bar);
+$("list").insertBefore(box,$("list").firstChild);
+upload(file,function(p){fill.style.width=Math.round(p*100)+"%";mt.textContent=fmt(file.size)+" · đang tải lên "+Math.round(p*100)+"%"}).then(function(r){
+bar.remove();
+mt.textContent="";mt.appendChild(el("span","ok","Đã tải lên xong · "+fmt(file.size)));
+var row=el("div","row"),inp=document.createElement("input");inp.type="text";inp.readOnly=true;inp.value=r.page;
+var cp=el("button","","Copy link");
+cp.onclick=function(){
+function done(){cp.textContent="Đã copy ✓"}
+if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(r.page).then(done,function(){inp.select();document.execCommand("copy");done()});
+else{inp.select();document.execCommand("copy");done()}
+};
+row.appendChild(inp);row.appendChild(cp);box.appendChild(row);
+inp.addEventListener("focus",function(){inp.select()});
+}).catch(function(){
+bar.remove();mt.textContent=fmt(file.size);
+box.appendChild(el("div","err","Không tải lên được (mạng chặn hoặc dịch vụ đang lỗi). Hãy thử lại, hoặc dùng một trong các trang dưới đây rồi gửi link của trang đó:"));
+var fb=el("div","fb");
+[["Wormhole","https://wormhole.app/"],["TransferNow","https://www.transfernow.net/en"],["Transfer.it","https://transfer.it/start"]].forEach(function(s){
+var a=el("a","alt",s[0]);a.href=s[1];a.target="_blank";a.rel="noopener noreferrer";fb.appendChild(a);
+});
+box.appendChild(fb);
+});
+}
+function take(files){for(var i=0;i<files.length;i++)addItem(files[i])}
+$("file").onchange=function(e){take(e.target.files);e.target.value=""};
+var d=$("drop");
+["dragenter","dragover"].forEach(function(t){d.addEventListener(t,function(e){e.preventDefault();d.classList.add("over")})});
+["dragleave","drop"].forEach(function(t){d.addEventListener(t,function(e){e.preventDefault();d.classList.remove("over")})});
+d.addEventListener("drop",function(e){if(e.dataTransfer&&e.dataTransfer.files)take(e.dataTransfer.files)});
+})();
+</script>
+</body>
+</html>
